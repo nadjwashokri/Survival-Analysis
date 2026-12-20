@@ -5334,11 +5334,11 @@ z-index: 1000;
 <section id="context" class="level1" data-number="2">
 <h1 data-number="2"><span class="header-section-number">2</span> Context</h1>
 <p>The AI’s background came from three sources: the assignment brief (PDF), the data dictionary and the dataset itself, all read directly from the folder. We did <strong>not</strong> write a project instruction file before starting. Instead, each prompt restated the rules that mattered for that step. After the analysis we collected these rules in <code>AGENTS.md</code> (data rules, agreed coding, verification and reporting conventions) and the plan in <code>implementation.md</code>. Both files state that they were written afterwards. Claude Code also saved two short memory notes for later sessions (<code>prompts/claude_memory/</code>).</p>
-<p><strong>Data protection.</strong> We used only a synthetic copy of <code>survival::lung</code>, a public, de-identified dataset; no real patient data were given to the AI. We confirmed that none of the 228 synthetic rows is identical to a real row. The repository is public, so names and matric numbers appear only in the README and title blocks, as the brief requires. Transcripts are checked for names, email addresses and local paths before they are committed. Package installation, commits and the push to GitHub each required our explicit approval; the group created the GitHub repository.</p>
+<p><strong>Data protection.</strong> We used only a synthetic copy of <code>survival::lung</code>, a public, de-identified dataset; no real patient data were given to the AI. We confirmed that none of the 228 synthetic rows is identical to a real row. The repository is public, so names and matric numbers appear only in the README and title blocks, as the brief requires. The session transcript was redacted (email address, user name, local paths, session IDs) before it was committed. Package installation, commits and the push to GitHub each required our explicit approval; the group created the GitHub repository.</p>
 </section>
 <section id="prompts" class="level1" data-number="3">
 <h1 data-number="3"><span class="header-section-number">3</span> Prompts</h1>
-<p>Our strategy had four features (all prompts are in <a href="../prompts/step_prompts.md">Sub-appendix A1</a>):</p>
+<p>Our strategy had four features (all prompts are in <a href="../prompts/step_prompts.md">Sub-appendix A1</a>; the full session in <a href="../prompts/session_transcript.md">A2</a>):</p>
 <ol type="1">
 <li><strong>One scoped step per prompt</strong>, following <em>Read → Explore → Assume → Apply → Assess → Results</em>, so each output could be checked before the next.</li>
 <li><strong>Explicit constraints</strong>, such as “do not run any analysis yet” or “report the findings only”.</li>
@@ -5407,7 +5407,7 @@ Figure 1: Workflow from prompt to verified report. Each analysis step (Read, Ex
 </div>
 <p>The steps ran from the brief and data structure through Objectives, data preparation, descriptive analysis, pre-model checks, model building and assessment, to Results, Interpretation, Summary, word-limit trimming and documentation.</p>
 <hr>
-<p><em>Word count (including headings and quoted prompts; excluding title block, diagram and caption): 788 words.</em></p>
+<p><em>Word count (including headings and quoted prompts; excluding title block, diagram and caption): 797 words.</em></p>
 </section>
 
 </main>

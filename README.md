@@ -39,7 +39,8 @@ README.md                  this file
 report.qmd / report.html   analytic report (Part A): Objectives, Analysis,
                            Results, Interpretation, Summary
 appendices/                Appendix A (AI workflow) and Appendix B (evaluation)
-prompts/                   key prompts and redacted transcripts
+prompts/                   every prompt (Sub-appendix A1) and the redacted
+                           session transcript
 prompts/claude_memory/     memory notes Claude Code saved and reloaded
 AGENTS.md                  instructions given to the AI assistant
 implementation.md          step-by-step plan: work done and remaining

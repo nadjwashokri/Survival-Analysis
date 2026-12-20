@@ -108,5 +108,5 @@ notes/verification_log.md  bugs, decisions, independent checks
 notes/checks/              independent check scripts (run from project root)
 prompts/claude_memory/     Claude Code memory notes (redacted copies)
 appendices/                Appendix A and B (.qmd + .html)
-prompts/                   redacted key prompts and transcripts
+prompts/                   every prompt and the redacted session transcript
 ```

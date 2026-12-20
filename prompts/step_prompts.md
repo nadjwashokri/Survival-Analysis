@@ -7,8 +7,9 @@ visible. Multiple-choice answers given through the AI's question dialog are
 shown in square brackets. Nothing identifying has been removed, because none
 was present; the member list was supplied only for the README.
 
-The full session transcript is to be exported and redacted separately (see
-`implementation.md`, task R3).
+The full session, including the AI's replies and tool output, is in
+`session_transcript.md` (redacted). Local file paths in the prompts below are
+shortened to the file name.
 
 ---
 
@@ -181,3 +182,26 @@ Answers given in the AI's question dialog:
 - **Start README**
 - (Member names, matric numbers and course code supplied for the README.)
 - **Draft Appendix A**
+
+## P10: Appendix B and publishing
+
+- (Attached: *Survival Analysis- 3rd edition- 2012.pdf*, i.e. Kleinbaum &
+  Klein.) **For Appendix B, you must follow this rule:** [pasted the brief's
+  four required parts of Appendix B] **So, draft it accordingly**
+- (Attached: *Data Analysis in Medicine and Health using R*, i.e. Musa et
+  al.) **Check also using this book**
+- **Change some scores** → **keep the score**
+- **Run pre-push check**
+- **Remove the brief**
+- **Copy memory notes**
+- (Ran `git init` in the terminal.)
+- **can you help me publish in github?** [Question dialog: **Install GitHub
+  CLI**; other questions closed unanswered by the next message.]
+- **https://github.com/nadjwashokri/Survival-Analysis.git Push to github**
+- **Remove the Gmail**
+- **I have re run the report.qmd in positron and the results came out the
+  same as the one you did in here. So please update in appendix B what we
+  have done**
+- **Commit and push**
+- **what do you mean by full transcript** → **no need**, then changed to
+  **Include it** (export, redact, add to `prompts/`)

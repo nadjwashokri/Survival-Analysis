@@ -42,15 +42,17 @@ two short memory notes for later sessions (`prompts/claude_memory/`).
 public, de-identified dataset; no real patient data were given to the AI.
 We confirmed that none of the 228 synthetic rows is identical to a real row.
 The repository is public, so names and matric numbers appear only in the
-README and title blocks, as the brief requires. Transcripts are checked for
-names, email addresses and local paths before they are committed. Package
+README and title blocks, as the brief requires. The session transcript was
+redacted (email address, user name, local paths, session IDs) before it was
+committed. Package
 installation, commits and the push to GitHub each required our explicit
 approval; the group created the GitHub repository.
 
 # Prompts
 
 Our strategy had four features (all prompts are in
-[Sub-appendix A1](../prompts/step_prompts.md)):
+[Sub-appendix A1](../prompts/step_prompts.md); the full session in
+[A2](../prompts/session_transcript.md)):
 
 1. **One scoped step per prompt**, following *Read → Explore → Assume →
    Apply → Assess → Results*, so each output could be checked before the next.
@@ -132,4 +134,4 @@ documentation.
 
 ---
 
-*Word count (including headings and quoted prompts; excluding title block, diagram and caption): 788 words.*
+*Word count (including headings and quoted prompts; excluding title block, diagram and caption): 797 words.*

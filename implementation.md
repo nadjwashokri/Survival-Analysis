@@ -58,8 +58,8 @@ priority.
 | # | Status |
 |---|---|
 | R1 README | **Done.** Members, matric numbers, course code (GDT500/3); reproduction tested on a fresh copy (identical output) |
-| R2 Appendix A | **Drafted:** `appendices/appendix_a_workflow.qmd`, 788 words; diagram renders. Group to review wording |
-| R3 Prompts | **Partly done:** all step prompts and replies in `prompts/step_prompts.md` (Sub-appendix A1). Full transcript still to export and redact |
+| R2 Appendix A | **Drafted:** `appendices/appendix_a_workflow.qmd`, 797 words; diagram renders. Group to review wording |
+| R3 Prompts | **Done:** every prompt and reply in `prompts/step_prompts.md` (Sub-appendix A1); full session exported, converted to Markdown and redacted as `prompts/session_transcript.md` |
 | R4 Appendix B | **Drafted:** `appendices/appendix_b_evaluation.qmd`; textbook cross-checks (Kleinbaum & Klein 2012; Musa et al. 2024); check scripts in `notes/checks/`. Self-assessment scores agreed by the group (89/100) |
 | R5 Render all | **Done.** Report and both appendices render without errors or warnings; fresh-copy render gives identical text; all 5 check scripts run |
 | R6 Pre-push check | **Done** (20 Dec): no emails, local paths, keys or ID numbers; names/matric numbers only in README and title blocks; draft comment removed from `report.qmd`; `.gitignore` added. Brief moved out of the repo; memory notes copied to `prompts/claude_memory/`. Open: transcript (R3) |
@@ -71,8 +71,8 @@ priority.
 1. **Brief in a public repo:** *Resolved 20 Dec:* the group chose to keep the
    lecturer's brief out of the repository; it was moved to the parent folder
    and `docs/` removed.
-2. **Transcripts:** exported transcripts may contain account names, email
-   addresses or local file paths (which include a username). Search for and
-   remove them before any transcript is committed.
+2. **Transcripts:** *Resolved 20 Dec:* the transcript was exported, and the
+   email address, user name, local paths, session IDs, textbook extracts and
+   brief extracts were removed before it was committed.
 3. **Appendix A must say** that AGENTS.md and this file were written after the
    analysis (as stated at the top of both).
