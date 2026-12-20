@@ -17,7 +17,7 @@ format:
 # Verification strategy
 
 We treated every AI output as unverified until a check that did not depend
-on the AI's own code had confirmed it. The strategy has five layers. Each
+on the AI's own code had confirmed it. The strategy has six layers. Each
 layer addresses a different way the report could be wrong. The full record
 is in `notes/verification_log.md`, and every check script is in
 `notes/checks/` and runs from the project folder.
@@ -29,6 +29,7 @@ is in `notes/verification_log.md`, and every check script is in
 | 3. External ground truth | Is the *code* right, not just self-consistent? | Ran our own code on the textbook remission data (Kleinbaum & Klein, 2012, p. 32) and compared it with the printed results (Section 1.1). Compared our methods with the course text (Musa et al., 2024, ch. 11) |
 | 4. Rendered output | Does the reader see the right thing? | After every render: searched the HTML for `<U+` escape codes and unresolved `?@` cross-references; compared every number in the text with its table; viewed every figure; recounted the words per section |
 | 5. Claims and references | Did the AI invent anything? | Checked every statement in the data dictionary against the data and the folder; checked references against the R package's own citation and help files; checked that each sentence matched the sample it described (selection sample vs final-model sample) |
+| 6. Human re-run | Does the result depend on the AI's environment? | A group member re-ran `report.qmd` in Positron, outside Claude Code and without the AI. The results were the same as the AI's render |
 
 Statistical assumptions were reviewed one by one before the model was
 fitted (Step 2c) and after it (Step 2e):
@@ -106,7 +107,7 @@ important are:
 
 No fabricated numbers were found in the final report. Every number in the
 text is inline R, so a value can be wrong only if the code is wrong, and the
-code was checked in Layers 2 and 3. Most errors were in the *prose and the
+code was checked in Layers 2 and 3 and re-run by a group member in Layer 6. Most errors were in the *prose and the
 documentation* the AI wrote, not in the statistics.
 
 # Self-assessment
@@ -124,7 +125,7 @@ Scores agreed by the group (out of 100).
 | Environment and data protection | 5 | 5 | Tool, model, interface, versions, folders; synthetic data only, checked against the real data |
 | Prompts | 5 | 4 | Scoped, constrained prompts with iteration shown. Deduction: no instruction file at the start; rules were repeated in each prompt |
 | Workflow architecture | 10 | 8 | Coherent human-in-the-loop design with a diagram and justified roles. Deduction: a single agent; the "independent" checker was the same AI |
-| Evaluation | 15 | 13 | Five-layer strategy, external ground truth from two textbooks, real errors found and fixed. Deduction: most recomputation was done by the AI itself |
+| Evaluation | 15 | 13 | Six-layer strategy, external ground truth from two textbooks, a human re-run of the report in Positron, real errors found and fixed. Deduction: the check scripts were written and run by the AI itself |
 | Reproducibility | 5 | 5 | README with all members, data dictionary, synthetic data; renders without error from a fresh copy |
 | **Total** | **100** | **89** | |
 
@@ -157,8 +158,9 @@ data.
    conflict.
 3. Use git from the start, so each AI change is a reviewable commit.
 4. Cross-check against a textbook *before* analysing our own data.
-5. Have a group member re-run the check scripts independently in RStudio,
-   since checks written by the same AI share its blind spots.
+5. Have a group member also re-run the check scripts, not only the report
+   (which we re-ran in Positron), since checks written by the same AI share
+   its blind spots.
 
 # References
 

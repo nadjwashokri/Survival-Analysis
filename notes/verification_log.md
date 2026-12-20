@@ -57,4 +57,4 @@ by the group; **Noted** = kept, but reported as a limitation.
 | Textbook PH test | Harrell–Lee test as described in the book (p. 182) | p = 0.98 and 0.91 vs 0.917 and 0.944 printed; same conclusion (PH holds) |
 | Confounding check (Kleinbaum & Klein, p. 106) | Crude vs adjusted HRs in our final model | Changes of 3–17%; largest for ECOG 2–3 (1.99 to 2.33) and age ≥70 (1.34 to 1.54) |
 | Second textbook (Musa et al., 2024, ch. 11) | `cox.zph` with rank transform; dfbetas rule \|dfbetas\| > 1; AIC `step()` selection | Rank global p = 0.79; no patient above 1 (max 0.26); AIC backward, forward and both all select age group + sex + ECOG |
-
+| Human re-run in Positron (20 Dec) | A group member re-ran `report.qmd` in Positron, outside Claude Code and without the AI | Results the same as the AI's render |

@@ -2230,7 +2230,7 @@ vertical-align: -.125em;
 
 <section id="verification-strategy" class="level1" data-number="1">
 <h1 data-number="1"><span class="header-section-number">1</span> Verification strategy</h1>
-<p>We treated every AI output as unverified until a check that did not depend on the AI’s own code had confirmed it. The strategy has five layers. Each layer addresses a different way the report could be wrong. The full record is in <code>notes/verification_log.md</code>, and every check script is in <code>notes/checks/</code> and runs from the project folder.</p>
+<p>We treated every AI output as unverified until a check that did not depend on the AI’s own code had confirmed it. The strategy has six layers. Each layer addresses a different way the report could be wrong. The full record is in <code>notes/verification_log.md</code>, and every check script is in <code>notes/checks/</code> and runs from the project folder.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -2269,6 +2269,11 @@ vertical-align: -.125em;
 <td>5. Claims and references</td>
 <td>Did the AI invent anything?</td>
 <td>Checked every statement in the data dictionary against the data and the folder; checked references against the R package’s own citation and help files; checked that each sentence matched the sample it described (selection sample vs final-model sample)</td>
+</tr>
+<tr class="even">
+<td>6. Human re-run</td>
+<td>Does the result depend on the AI’s environment?</td>
+<td>A group member re-ran <code>report.qmd</code> in Positron, outside Claude Code and without the AI. The results were the same as the AI’s render</td>
 </tr>
 </tbody>
 </table>
@@ -2410,7 +2415,7 @@ vertical-align: -.125em;
 </tr>
 </tbody>
 </table>
-<p>No fabricated numbers were found in the final report. Every number in the text is inline R, so a value can be wrong only if the code is wrong, and the code was checked in Layers 2 and 3. Most errors were in the <em>prose and the documentation</em> the AI wrote, not in the statistics.</p>
+<p>No fabricated numbers were found in the final report. Every number in the text is inline R, so a value can be wrong only if the code is wrong, and the code was checked in Layers 2 and 3 and re-run by a group member in Layer 6. Most errors were in the <em>prose and the documentation</em> the AI wrote, not in the statistics.</p>
 </section>
 <section id="self-assessment" class="level1" data-number="3">
 <h1 data-number="3"><span class="header-section-number">3</span> Self-assessment</h1>
@@ -2489,7 +2494,7 @@ vertical-align: -.125em;
 <td>Evaluation</td>
 <td>15</td>
 <td>13</td>
-<td>Five-layer strategy, external ground truth from two textbooks, real errors found and fixed. Deduction: most recomputation was done by the AI itself</td>
+<td>Six-layer strategy, external ground truth from two textbooks, a human re-run of the report in Positron, real errors found and fixed. Deduction: the check scripts were written and run by the AI itself</td>
 </tr>
 <tr class="odd">
 <td>Reproducibility</td>
@@ -2524,7 +2529,7 @@ vertical-align: -.125em;
 <li>Pre-specify one selection rule, which would avoid the backward/forward conflict.</li>
 <li>Use git from the start, so each AI change is a reviewable commit.</li>
 <li>Cross-check against a textbook <em>before</em> analysing our own data.</li>
-<li>Have a group member re-run the check scripts independently in RStudio, since checks written by the same AI share its blind spots.</li>
+<li>Have a group member also re-run the check scripts, not only the report (which we re-ran in Positron), since checks written by the same AI share its blind spots.</li>
 </ol>
 </section>
 <section id="references" class="level1" data-number="5">
