@@ -1,0 +1,135 @@
+---
+title: "Appendix A: AI workflow"
+subtitle: "Prognostic Factors for Survival among Patients with Advanced Lung Cancer"
+author:
+  - Dr. Mohd Sharif bin Mohd Ali (24203196)
+  - Dr. Nurul Nadjwa binti Mohamed Shokri (24203297)
+  - Dr. Lailatul Nur binti Noor Azmi (24203200)
+  - Dr. Nur Ainatun Nadrah binti Mizam (24203207)
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+---
+
+# Project environment
+
+We used **Claude Code** inside the Claude desktop app (Code tab), with the
+model **Claude Opus 5.5** (`claude-opus-5-5`). Claude Code works as an agent
+in a local project folder: it reads files, writes and edits them, and runs
+shell commands. It ran R 4.6.1 (`survival` 3.8.6, `survminer` 0.5.2, `dplyr`,
+`knitr`) through `Rscript` and rendered the report with Quarto 1.10.19.
+Group members also worked in Positron and RStudio.
+
+The folder holds `report.qmd` (the report), `data/` (synthetic data and data
+dictionary), `notes/verification_log.md`, `appendices/` and `prompts/`. The brief was
+kept outside the public repository. Independent check scripts were kept in a separate scratch folder; copies are in `notes/checks/`.
+
+# Context
+
+The AI's background came from three sources: the assignment brief (PDF), the
+data dictionary and the dataset itself, all read directly from the folder.
+We did **not** write a project instruction file before starting. Instead,
+each prompt restated the rules that mattered for that step. After the
+analysis we collected these rules in `AGENTS.md` (data rules, agreed coding,
+verification and reporting conventions) and the plan in `implementation.md`.
+Both files state that they were written afterwards. Claude Code also saved
+two short memory notes for later sessions (`prompts/claude_memory/`).
+
+**Data protection.** We used only a synthetic copy of `survival::lung`, a
+public, de-identified dataset; no real patient data were given to the AI.
+We confirmed that none of the 228 synthetic rows is identical to a real row.
+The repository is public, so names and matric numbers appear only in the
+README and title blocks, as the brief requires. Transcripts are checked for
+names, email addresses and local paths before they are committed. Package
+installation, commits and the push to GitHub each required our explicit
+approval; the group created the GitHub repository.
+
+# Prompts
+
+Our strategy had four features (all prompts are in
+[Sub-appendix A1](../prompts/step_prompts.md)):
+
+1. **One scoped step per prompt**, following *Read → Explore → Assume →
+   Apply → Assess → Results*, so each output could be checked before the next.
+2. **Explicit constraints**, such as "do not run any analysis yet" or "report
+   the findings only".
+3. **Decisions stay with us.** The AI had to recommend, then wait.
+4. **Built-in verification**, such as "check the counts against the raw data",
+   "use inline R for every number" and "log any bugs".
+
+Key prompts (abridged):
+
+> **P1 (Step 1).** "Read the assignment brief and look at the dataset
+> structure … Tell me how the event variable is coded, and ask me before
+> assuming anything."
+
+> **P4 (Step 2c).** "Before the multiple Cox model, check and report: small
+> categories … missing data … correlation … whether age has a linear effect …
+> log-minus-log plots … Recommend what to do, but don't change anything until
+> I agree."
+
+> **P6 (Step 2e).** "Proportional hazards: scaled Schoenfeld plots … and
+> cox.zph test … Tell me if the assumptions are met … Log any bugs in
+> notes/verification_log.md."
+
+> **P7 (Step 3).** "Report the findings only — no interpretation … Use inline
+> R for every number … check that every number in the text matches the
+> tables."
+
+**Iteration.** Several exchanges corrected or redirected the AI:
+
+- The AI flagged that the data dictionary's ECOG 3 count did not match the
+  data. We checked it ourselves and corrected the dictionary.
+- In Step 2d the AI pointed out that our new "age group" instruction
+  conflicted with the spline we had agreed in Step 2c. We chose age groups.
+- When backward and forward selection disagreed, we chose the final model.
+- We decided that headings count towards the word limit, which led to a
+  further cut.
+
+# Workflow architecture
+
+We used **one Claude Code agent** in a single session, without sub-agents,
+custom skills or connectors. The task is sequential: each step needs the
+previous step's decisions. The dataset is small, and every analytic choice
+needed a human decision. Parallel agents would have added coordination
+without saving time. We separated the roles instead:
+
+- **Analyst:** the AI writes R code in `report.qmd`.
+- **Independent checker:** the AI recomputes the same results in separate
+  scratch scripts (including a hand-coded Kaplan–Meier estimator) and compares
+  them with the rendered report.
+- **Decision-maker:** the group, through chat replies and multiple-choice
+  question dialogs.
+- **Auditor:** `notes/verification_log.md`, which records every error found
+  and feeds Appendix B.
+
+```{mermaid}
+%%| label: fig-workflow
+%%| fig-cap: "Workflow from prompt to verified report. Each analysis step (Read, Explore, Assume, Apply, Assess, Results) passed through this loop."
+flowchart TD
+    A["Group: scoped prompt<br/>(one step)"] --> B["Claude Code: read brief,<br/>data, dictionary"]
+    B --> C["Scratch R script:<br/>compute results"]
+    C --> D{"Analytic decision<br/>needed?"}
+    D -- yes --> E["AI: findings +<br/>recommendation"]
+    E --> F["Group decides<br/>(chat / question dialog)"]
+    F --> G
+    D -- no --> G["Edit report.qmd<br/>(inline R only)"]
+    G --> H["quarto render<br/>→ report.html"]
+    H --> I["Verify: recompute independently,<br/>text vs tables, view figures,<br/>search for escape codes"]
+    I -- "error found" --> J["Fix + log in<br/>verification_log.md"]
+    J --> H
+    I -- clean --> K["Report back;<br/>next step"]
+    K --> A
+```
+
+The steps ran from the brief and data structure through Objectives, data
+preparation, descriptive analysis, pre-model checks, model building and
+assessment, to Results, Interpretation, Summary, word-limit trimming and
+documentation.
+
+---
+
+*Word count (including headings and quoted prompts; excluding title block, diagram and caption): 788 words.*

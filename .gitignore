@@ -1,0 +1,10 @@
+# macOS and R session files
+.DS_Store
+.Rhistory
+.RData
+.Rproj.user/
+
+# Quarto / knitr intermediate files (rendered .html files ARE committed)
+.quarto/
+*_files/
+*.knit.md

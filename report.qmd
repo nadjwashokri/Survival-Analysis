@@ -1,0 +1,856 @@
+---
+title: "Prognostic Factors for Survival among Patients with Advanced Lung Cancer"
+subtitle: "Kaplan–Meier and Cox Proportional Hazards Analysis"
+author:
+  - Dr. Mohd Sharif bin Mohd Ali (24203196)
+  - Dr. Nurul Nadjwa binti Mohamed Shokri (24203297)
+  - Dr. Lailatul Nur binti Noor Azmi (24203200)
+  - Dr. Nur Ainatun Nadrah binti Mizam (24203207)
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(survival)
+library(survminer)
+library(dplyr)
+library(knitr)
+```
+
+```{r}
+#| label: data
+raw <- read.csv("data/lung_synthetic.csv")
+
+lung <- raw |>
+  mutate(
+    event  = if_else(status == 2, 1L, 0L),          # 1 = died, 0 = censored
+    time_m = time / 30.4375,                         # days -> months
+    sex    = factor(sex, levels = c(1, 2),
+                    labels = c("Male", "Female")),   # Male = reference
+    ecog   = factor(case_when(ph.ecog == 0 ~ "0",
+                              ph.ecog == 1 ~ "1",
+                              ph.ecog %in% 2:3 ~ "2-3"),
+                    levels = c("0", "1", "2-3")),    # 0 = reference; NA kept
+    age_grp = cut(age, breaks = c(-Inf, 60, 70, Inf), right = FALSE,
+                  labels = c("<60", "60-69", "70+")),  # <60 = reference
+    ph_karno10  = ph.karno / 10,                     # per 10 points
+    pat_karno10 = pat.karno / 10,                    # per 10 points
+    meal_cal100 = meal.cal / 100                     # per 100 kcal
+  )
+
+# Checks: derived variables must match the raw coding exactly
+stopifnot(
+  nrow(lung) == nrow(raw),
+  sum(lung$event == 1) == sum(raw$status == 2),
+  sum(lung$event == 0) == sum(raw$status == 1),
+  sum(lung$sex == "Male") == sum(raw$sex == 1),
+  sum(lung$ecog == "0",   na.rm = TRUE) == sum(raw$ph.ecog == 0, na.rm = TRUE),
+  sum(lung$ecog == "1",   na.rm = TRUE) == sum(raw$ph.ecog == 1, na.rm = TRUE),
+  sum(lung$ecog == "2-3", na.rm = TRUE) == sum(raw$ph.ecog %in% 2:3),
+  sum(is.na(lung$ecog)) == sum(is.na(raw$ph.ecog)),
+  sum(lung$age_grp == "<60")   == sum(raw$age < 60),
+  sum(lung$age_grp == "60-69") == sum(raw$age >= 60 & raw$age < 70),
+  sum(lung$age_grp == "70+")   == sum(raw$age >= 70)
+)
+```
+
+# Objectives
+
+## Public health question
+
+Which characteristics predict time to death among patients with advanced lung
+cancer?
+
+## General objective
+
+To determine the prognostic factors for survival among patients with advanced
+lung cancer.
+
+## Specific objectives
+
+1. To estimate the median survival time (95% CI).
+2. To compare survival between groups defined by sex, ECOG performance status
+   and age group using Kaplan–Meier estimates and the log-rank test.
+3. To identify prognostic factors using multiple Cox proportional hazards
+   regression, reported as adjusted hazard ratios (95% CI).
+
+## Outcome, time and censoring
+
+| Element | Definition |
+|---|---|
+| Outcome (event) | Death from any cause (`status = 2`, recoded as `event = 1`) |
+| Time origin | Date of study entry (enrolment) |
+| Time scale and unit | Time since entry, in months (`time` in days ÷ 30.4375) |
+| Censoring | Alive at last contact (`status = 1`, recoded as `event = 0`): administrative end of follow-up or loss to follow-up; assumed non-informative |
+
+: Survival outcome definitions {#tbl-outcome}
+
+
+## Exposures (independent variables)
+
+| Variable | Type | Coding / unit |
+|---|---|---|
+| Age group | Categorical | <60 (reference), 60–69, ≥70 years at entry |
+| Sex | Categorical | Male (reference), Female |
+| ECOG performance status (physician-rated) | Categorical | 0 (reference), 1, 2–3 (score 3 merged with 2 because it is sparse) |
+| Karnofsky performance score, patient-rated | Continuous | Per 10 points (0–100 scale) |
+| Karnofsky performance score, physician-rated | Continuous | Per 10 points (0–100 scale) |
+| Weight loss in previous six months | Continuous | Pounds (negative = weight gain) |
+
+: Candidate prognostic factors {#tbl-exposures}
+
+
+## Hypotheses
+
+| Test | Null hypothesis (H₀) | Alternative hypothesis (H₁) |
+|---|---|---|
+| Log-rank test (for each grouping variable) | The survival functions are equal across groups: S₁(t) = S₂(t) = … = S_k(t) for all t | The survival function differs for at least one group at some t |
+| Cox PH model (for each covariate *j*, adjusted for the others) | β*ⱼ* = 0, i.e. adjusted HR*ⱼ* = 1: the covariate is not associated with the hazard of death | β*ⱼ* ≠ 0, i.e. adjusted HR*ⱼ* ≠ 1: the covariate is associated with the hazard of death |
+
+: Statistical hypotheses (two-sided, α = 0.05) {#tbl-hypotheses}
+
+# Analysis
+
+```{r}
+#| label: checks
+#| include: false
+cand <- c("age", "sex", "ecog", "wt.loss")
+miss <- sapply(lung[c(cand, "ph.karno", "pat.karno", "meal.cal")],
+               function(x) sum(is.na(x)))
+cc_flag  <- complete.cases(lung[cand])
+n_cc     <- sum(cc_flag)
+d_cc     <- sum(lung$event[cc_flag])
+n_excl   <- sum(!cc_flag)
+d_excl   <- sum(lung$event[!cc_flag])
+
+cor_dat <- data.frame(
+  Age = lung$age, ECOG = raw$ph.ecog, `Karnofsky (physician)` = lung$ph.karno,
+  `Karnofsky (patient)` = lung$pat.karno, `Weight loss` = lung$wt.loss,
+  `Meal calories` = lung$meal.cal, Female = as.integer(lung$sex == "Female"),
+  check.names = FALSE)
+rho <- cor(cor_dat, method = "spearman", use = "pairwise.complete.obs")
+rho_ek <- rho["ECOG", "Karnofsky (physician)"]
+
+lung_cc <- lung[cc_flag, ]
+fit_lin <- coxph(Surv(time_m, event) ~ age + sex + ecog + wt.loss, data = lung_cc)
+fit_ns  <- coxph(Surv(time_m, event) ~ splines::ns(age, df = 3) + sex + ecog +
+                   wt.loss, data = lung_cc)
+p_nonlin <- anova(fit_lin, fit_ns)[["Pr(>|Chi|)"]][2]
+fit_ps  <- coxph(Surv(time_m, event) ~ pspline(age, df = 4) + sex + ecog +
+                   wt.loss, data = lung_cc)
+```
+
+```{r}
+#| label: models
+#| include: false
+S   <- "Surv(time_m, event) ~ "
+fml <- function(vs) as.formula(paste0(S, if (length(vs)) paste(vs, collapse = " + ") else "1"))
+p_lr <- function(small, big) anova(small, big)[["Pr(>|Chi|)"]][2]
+fmt_p <- function(p) ifelse(p < 0.001, "<0.001", sprintf("%.3f", p))
+
+# Log-rank tests
+lr_test <- function(v) {
+  f <- survdiff(fml(v), data = lung)
+  c(chisq = f$chisq, df = length(f$n) - 1,
+    p = pchisq(f$chisq, length(f$n) - 1, lower.tail = FALSE))
+}
+lr <- sapply(c(sex = "sex", ecog = "ecog", age_grp = "age_grp"), lr_test)
+pw_ecog <- pairwise_survdiff(Surv(time_m, event) ~ ecog, data = lung,
+                             p.adjust.method = "bonferroni")$p.value
+
+# Simple Cox models
+term_lab <- c(
+  "age" = "Age (per year)",
+  "age_grp60-69" = "Age 60&ndash;69 (vs &lt;60)", "age_grp70+" = "Age &ge;70 (vs &lt;60)",
+  "sexFemale" = "Female (vs male)",
+  "ecog1" = "ECOG 1 (vs 0)", "ecog2-3" = "ECOG 2&ndash;3 (vs 0)",
+  "pat_karno10" = "Karnofsky, patient (per 10 points)",
+  "ph_karno10"  = "Karnofsky, physician (per 10 points)",
+  "wt.loss" = "Weight loss (per lb)",
+  "meal_cal100" = "Meal calories (per 100 kcal)")
+cox_rows <- function(fit) {
+  sm <- summary(fit)
+  data.frame(Term = term_lab[rownames(sm$coefficients)],
+             B = sm$coefficients[, "coef"],
+             SE = sm$coefficients[, "se(coef)"],
+             Wald = sm$coefficients[, "z"]^2,
+             HR = sm$conf.int[, "exp(coef)"],
+             L = sm$conf.int[, "lower .95"], U = sm$conf.int[, "upper .95"],
+             p = sm$coefficients[, "Pr(>|z|)"], row.names = NULL)
+}
+all_vars <- c("age", "age_grp", "sex", "ecog", "pat_karno10", "ph_karno10",
+              "wt.loss", "meal_cal100")
+simple <- lapply(all_vars, function(v) coxph(fml(v), data = lung))
+names(simple) <- all_vars
+simple_lr_p <- sapply(simple, function(f) summary(f)$logtest[["pvalue"]])
+
+# Candidates: named in advance + any other variable with crude p < 0.25
+named <- c("age_grp", "sex", "ecog", "pat_karno10", "wt.loss")
+extra <- setdiff(names(simple_lr_p)[simple_lr_p < 0.25], c(named, "age"))
+cand  <- c(named, extra)
+sel_dat <- lung[complete.cases(lung[cand]), ]
+fit_sel <- function(vs) coxph(fml(vs), data = sel_dat)
+
+# Backward elimination (LR test, remove if p > 0.10)
+bw_log <- list(); cur <- cand
+repeat {
+  pv <- sapply(cur, function(v) p_lr(fit_sel(setdiff(cur, v)), fit_sel(cur)))
+  if (max(pv) <= 0.10) break
+  out <- names(which.max(pv))
+  bw_log[[length(bw_log) + 1]] <- data.frame(Step = length(bw_log) + 1,
+                                             Action = "Removed", Variable = out, p = max(pv))
+  cur <- setdiff(cur, out)
+}
+bw_final <- cur
+bw_keep_p <- pv
+
+# Forward selection (LR test, enter if p < 0.05)
+fw_log <- list(); cur <- character(0)
+repeat {
+  rest <- setdiff(cand, cur)
+  if (!length(rest)) break
+  pv <- sapply(rest, function(v) p_lr(fit_sel(cur), fit_sel(c(cur, v))))
+  if (min(pv) >= 0.05) break
+  inn <- names(which.min(pv))
+  fw_log[[length(fw_log) + 1]] <- data.frame(Step = length(fw_log) + 1,
+                                             Action = "Entered", Variable = inn, p = min(pv))
+  cur <- c(cur, inn)
+}
+fw_final <- cur
+fw_next_p <- pv
+
+# Final model (agreed: backward result) refitted on all complete cases
+final_vars <- bw_final
+fin_dat   <- lung[complete.cases(lung[final_vars]), ]
+fit_final <- coxph(fml(final_vars), data = fin_dat)
+final_lr_p <- sapply(final_vars, function(v)
+  p_lr(coxph(fml(setdiff(final_vars, v)), data = fin_dat), fit_final))
+aic_cmp <- c(with = AIC(fit_final),
+             without = AIC(coxph(fml(setdiff(final_vars, "age_grp")), data = fin_dat)))
+
+# Two-way interactions among final variables
+prs <- combn(final_vars, 2)
+inter <- data.frame(
+  Interaction = apply(prs, 2, paste, collapse = " &times; "),
+  p = apply(prs, 2, function(x)
+    p_lr(fit_final, coxph(update(fml(final_vars),
+                                 as.formula(paste(". ~ . +", x[1], ":", x[2]))),
+                          data = fin_dat))))
+
+var_lab <- c(age_grp = "age group", sex = "sex", ecog = "ECOG",
+             pat_karno10 = "patient-rated Karnofsky",
+             ph_karno10 = "physician-rated Karnofsky", wt.loss = "weight loss")
+dropped <- setdiff(cand, final_vars)
+```
+
+```{r}
+#| label: assess
+#| include: false
+# Proportional hazards
+zph_var  <- cox.zph(fit_final)                  # per variable + global
+zph_coef <- cox.zph(fit_final, terms = FALSE)   # per coefficient (for plots)
+
+# Joint Wald test per variable
+wald_var <- t(sapply(final_vars, function(v) {
+  i <- grep(paste0("^", v), names(coef(fit_final)))
+  b <- coef(fit_final)[i]; V <- vcov(fit_final)[i, i, drop = FALSE]
+  w <- drop(t(b) %*% solve(V) %*% b)
+  c(W = w, df = length(i), p = pchisq(w, length(i), lower.tail = FALSE))
+}))
+
+# Fit
+lr_fit <- summary(fit_final)$logtest
+conc   <- concordance(fit_final)
+c_idx  <- conc$concordance; c_se <- sqrt(conc$var)
+
+# Residuals and influence
+mart  <- residuals(fit_final, type = "martingale")
+lp    <- predict(fit_final, type = "lp")
+dfb   <- residuals(fit_final, type = "dfbetas")
+colnames(dfb) <- names(coef(fit_final))
+dfb_thr  <- 2 / sqrt(nrow(fin_dat))
+dfb_flag <- which(apply(abs(dfb) > dfb_thr, 1, any))
+top5     <- order(-apply(abs(dfb), 1, max))[1:5]
+fit_drop5 <- coxph(fml(final_vars), data = fin_dat[-top5, ])
+hr_shift  <- max(abs(exp(coef(fit_drop5)) / exp(coef(fit_final)) - 1))
+
+# Sensitivity models
+fit_spl  <- coxph(Surv(time_m, event) ~ splines::ns(age, df = 3) + sex + ecog,
+                  data = fin_dat)
+fit_lin  <- coxph(Surv(time_m, event) ~ age + sex + ecog, data = fin_dat)
+wl_dat   <- lung[complete.cases(lung[c(final_vars, "wt.loss")]), ]
+fit_wl   <- coxph(update(fml(final_vars), . ~ . + wt.loss), data = wl_dat)
+fit_bres <- update(fit_final, ties = "breslow")
+cl_dat   <- fin_dat[!is.na(fin_dat$inst), ]
+fit_rob  <- coxph(fml(final_vars), data = cl_dat, cluster = inst)
+
+# Spline age: HR at 65 and 75 vs 55 (contrast on the spline basis)
+nd <- data.frame(age = c(55, 65, 75),
+                 sex  = factor("Male", levels = levels(lung$sex)),
+                 ecog = factor("0", levels = levels(lung$ecog)),
+                 time_m = 1, event = 1)
+Xs <- model.matrix(fit_spl, data = nd)
+spl_hr <- t(sapply(2:3, function(k) {
+  dd <- Xs[k, ] - Xs[1, ]; est <- sum(dd * coef(fit_spl))
+  se <- sqrt(drop(t(dd) %*% vcov(fit_spl) %*% dd))
+  exp(c(HR = est, L = est - 1.96 * se, U = est + 1.96 * se))
+}))
+p_spline <- anova(fit_lin, fit_spl)[["Pr(>|Chi|)"]][2]
+aic_sens <- c(group = AIC(fit_final), spline = AIC(fit_spl), linear = AIC(fit_lin))
+
+# Range of HRs for sex and ECOG 2-3 across all sensitivity models
+hr_of <- function(f, term) exp(coef(f))[[term]]
+sens_fits <- list(fit_final, fit_spl, fit_lin, fit_wl, fit_bres, fit_rob)
+rng_sex  <- range(sapply(sens_fits, hr_of, "sexFemale"))
+rng_ecog <- range(sapply(sens_fits, hr_of, "ecog2-3"))
+```
+
+## Data preparation
+
+We analysed a synthetic copy of the NCCTG lung cancer data
+(`survival::lung`). Status was recoded as
+death = 1 and censored = 0, and time was converted from days to months
+(÷ 30.4375). ECOG score 3 (n = `r sum(raw$ph.ecog == 3, na.rm = TRUE)`) was
+merged with 2, age was grouped as <60, 60–69 and ≥70 years, and Karnofsky
+scores were scaled per 10 points.
+
+## Descriptive and survival analysis
+
+Categorical variables are summarised as n (%), age as mean (SD) and skewed
+numerical variables as median (IQR). Overall survival was estimated with the
+Kaplan–Meier method, with 95% confidence intervals from the log-transformed
+Greenwood standard error. Groups were compared with the log-rank test, and ECOG
+groups pairwise with Bonferroni correction.
+
+## Cox model building
+
+Pre-model checks covered category sizes, missing data, Spearman correlations,
+the functional form of age and log-minus-log plots. Each variable was fitted in a simple Cox
+model. The pre-specified candidates (age group, sex, ECOG, patient-rated
+Karnofsky and weight loss) and any other variable with p < 0.25 entered
+multiple Cox modelling on complete cases. Backward elimination (likelihood-ratio removal p > 0.10) was
+compared with forward selection (entry p < 0.05). Where they disagreed (age
+group), we kept it as an established prognostic factor with lower
+AIC (`r sprintf("%.1f", aic_cmp["with"])` vs
+`r sprintf("%.1f", aic_cmp["without"])`). The final model was refitted on all
+patients with complete data for its variables; two-way interactions were kept
+only if p < 0.05. Ties used the Efron method.
+
+## Model assessment
+
+Proportional hazards were checked with scaled Schoenfeld residuals and the
+`cox.zph` test, overall fit with martingale residuals against the linear
+predictor, and influence with scaled dfbetas (cut-off 2/√n); fit was summarised with the
+likelihood-ratio test and C-index. Sensitivity
+analyses replaced age group with a natural spline (3 df) or linear age, added
+weight loss, used Breslow ties, or used robust standard errors clustered by
+institution. Analyses used R `r getRversion()` (`survival`
+`r packageVersion("survival")`, `survminer` `r packageVersion("survminer")`).
+
+# Results
+
+```{r}
+#| label: results-prep
+#| include: false
+km_all <- survfit(Surv(time_m, event) ~ 1, data = lung)
+med    <- summary(km_all)$table
+s_t    <- summary(km_all, times = c(6, 12, 24))
+f1     <- function(x) sprintf("%.1f", x)
+pct    <- function(x) sprintf("%.1f%%", 100 * x)
+medg   <- function(v) unname(summary(survfit(fml(v), data = lung))$table[, "median"])
+and_list <- function(x) if (length(x) <= 1) x else
+  paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+lab_all <- c(age = "age", age_grp = "age group", sex = "sex",
+             ecog = "ECOG", pat_karno10 = "patient Karnofsky",
+             ph_karno10 = "physician Karnofsky", wt.loss = "weight loss",
+             meal_cal100 = "meal calories")
+sig25   <- names(simple_lr_p)[simple_lr_p < 0.25]
+nsig25  <- names(simple_lr_p)[simple_lr_p >= 0.25]
+p_txt   <- function(p) ifelse(p < 0.001, "p < 0.001", paste("p =", fmt_p(p)))
+```
+
+**Explore.** Of `r nrow(lung)` patients, `r sum(lung$event == 1)` died and
+`r sum(lung$event == 0)` were censored (@tbl-desc). Median survival was
+`r f1(med["median"])` months (95% CI `r f1(med["0.95LCL"])`–`r f1(med["0.95UCL"])`;
+@fig-km-overall), and survival was `r pct(s_t$surv[1])`, `r pct(s_t$surv[2])`
+and `r pct(s_t$surv[3])` at 6, 12 and 24 months (@tbl-surv).
+
+**Assume.** ECOG 3 (n = `r sum(raw$ph.ecog == 3, na.rm = TRUE)`) was merged
+with ECOG 2 (@tbl-categories). Physician-rated Karnofsky correlated strongly
+with ECOG (ρ = `r sprintf("%.2f", rho_ek)`; @tbl-cor). Age was not linear
+(p = `r fmt_p(p_nonlin)`; @fig-age-linearity) and was therefore grouped.
+Log-minus-log curves were roughly parallel after three months (@fig-lml).
+
+**Apply.** Median survival was `r f1(medg("sex")[1])` months in men and
+`r f1(medg("sex")[2])` in women (χ² = `r sprintf("%.2f", lr["chisq", "sex"])`,
+df = `r lr["df", "sex"]`, `r p_txt(lr["p", "sex"])`; @fig-km-sex), and
+`r f1(medg("ecog")[1])`, `r f1(medg("ecog")[2])` and `r f1(medg("ecog")[3])`
+months for ECOG 0, 1 and 2–3 (χ² = `r sprintf("%.2f", lr["chisq", "ecog"])`,
+df = `r lr["df", "ecog"]`, `r p_txt(lr["p", "ecog"])`; @fig-km-ecog); after
+Bonferroni correction only ECOG 2–3 differed from ECOG 0
+(`r p_txt(pw_ecog["2-3", "0"])`). Age groups did not differ
+(`r f1(medg("age_grp")[1])`, `r f1(medg("age_grp")[2])` and
+`r f1(medg("age_grp")[3])` months; χ² = `r sprintf("%.2f", lr["chisq", "age_grp"])`,
+df = `r lr["df", "age_grp"]`, `r p_txt(lr["p", "age_grp"])`; @fig-km-age;
+@tbl-logrank). In simple Cox regression, `r and_list(lab_all[sig25])` had
+p < 0.25 (@tbl-simple-cox). Backward elimination kept
+`r and_list(lab_all[bw_final])`; forward selection kept
+`r and_list(lab_all[fw_final])` (@tbl-selection). No interaction was
+significant (all p ≥ `r sprintf("%.2f", floor(100 * min(inter$p)) / 100)`;
+@tbl-interactions). The final model included `r fit_final$n` patients and
+`r fit_final$nevent` deaths (@tbl-final-cox).
+
+**Assess.** Proportional hazards held (global
+p = `r fmt_p(zph_var$table["GLOBAL", "p"])`; @tbl-zph), with no pattern in the
+Schoenfeld plots (@fig-schoenfeld) or martingale residuals (@fig-resid), and no
+scaled dfbeta above `r sprintf("%.2f", max(abs(dfb)))`. The model fitted better
+than the null model (χ² = `r sprintf("%.1f", lr_fit[["test"]])`,
+df = `r lr_fit[["df"]]`, `r p_txt(lr_fit[["pvalue"]])`; C-index
+`r sprintf("%.2f", c_idx)`). Sensitivity analyses barely changed the hazard
+ratios (female `r sprintf("%.2f", rng_sex[1])`–`r sprintf("%.2f", rng_sex[2])`;
+ECOG 2–3 `r sprintf("%.2f", rng_ecog[1])`–`r sprintf("%.2f", rng_ecog[2])`;
+@tbl-sens).
+
+```{r}
+#| label: tbl-desc
+#| tbl-cap: "Characteristics of patients with advanced lung cancer (N = 228). Values are n (%), mean (SD) or median (IQR); percentages use non-missing values."
+
+n_total <- nrow(lung)
+
+fmt_cat <- function(x, label) {
+  tab <- table(x)                                   # excludes NA
+  data.frame(
+    Characteristic = c(label, paste0("  ", names(tab))),
+    Value   = c("", sprintf("%d (%.1f)", as.integer(tab),
+                            100 * as.integer(tab) / sum(tab))),
+    Missing = c(as.character(sum(is.na(x))), rep("", length(tab)))
+  )
+}
+fmt_mean <- function(x, label) data.frame(
+  Characteristic = paste0(label, ", mean (SD)"),
+  Value   = sprintf("%.1f (%.1f)", mean(x, na.rm = TRUE), sd(x, na.rm = TRUE)),
+  Missing = as.character(sum(is.na(x))))
+fmt_med <- function(x, label, digits = 0) {
+  q <- quantile(x, c(.25, .5, .75), na.rm = TRUE, type = 7)
+  f <- paste0("%.", digits, "f")
+  data.frame(
+    Characteristic = paste0(label, ", median (IQR)"),
+    Value   = sprintf(paste0(f, " (", f, "&ndash;", f, ")"), q[2], q[1], q[3]),
+    Missing = as.character(sum(is.na(x))))
+}
+
+desc <- bind_rows(
+  fmt_mean(lung$age, "Age (years)"),
+  fmt_cat(lung$sex, "Sex"),
+  fmt_cat(lung$ecog, "ECOG performance status"),
+  fmt_med(lung$wt.loss,   "Weight loss, past 6 months (lb)", digits = 1),
+  fmt_med(lung$ph.karno,  "Karnofsky score, physician-rated"),
+  fmt_med(lung$pat.karno, "Karnofsky score, patient-rated"),
+  fmt_med(lung$meal.cal,  "Calories consumed at meals (kcal)"),
+  fmt_cat(factor(lung$event, levels = c(1, 0),
+                 labels = c("Died", "Censored (alive at last contact)")),
+          "Status at end of follow-up")
+)
+
+kable(desc, col.names = c("Characteristic", "Value", "Missing (n)"),
+      align = c("l", "r", "r"))
+```
+
+```{r}
+#| label: fig-km-overall
+#| fig-cap: "Kaplan–Meier estimate of overall survival. Shaded band = 95% CI; dashed lines mark the median survival time; tick marks show censored observations. The table gives the number of patients at risk."
+#| fig-width: 8
+#| fig-height: 6
+
+km_all <- survfit(Surv(time_m, event) ~ 1, data = lung)
+
+p_km <- ggsurvplot(
+  km_all, data = lung,
+  conf.int = TRUE, censor = TRUE,
+  surv.median.line = "hv",
+  risk.table = TRUE, risk.table.height = 0.22,
+  risk.table.title = "Number at risk", legend.labs = "All", fontsize = 4,
+  break.time.by = 6, xlim = c(0, 36),
+  xlab = "Time since study entry (months)",
+  ylab = "Survival probability",
+  legend = "none", palette = "#2C5F8A",
+  ggtheme = theme_minimal()
+)
+p_km$table <- p_km$table + labs(y = " ", x = NULL)  # keeps axes aligned
+p_km
+```
+
+```{r}
+#| label: tbl-surv
+#| tbl-cap: "Median overall survival and survival probabilities at 6, 12 and 24 months (Kaplan&ndash;Meier, 95% CI)."
+
+med <- summary(km_all)$table
+s_t <- summary(km_all, times = c(6, 12, 24))
+
+surv_tab <- data.frame(
+  Measure  = c("Median survival (months)",
+               paste0("Survival at ", s_t$time, " months (%)")),
+  Estimate = c(sprintf("%.1f", med["median"]),
+               sprintf("%.1f", 100 * s_t$surv)),
+  `95% CI` = c(sprintf("%.1f&ndash;%.1f", med["0.95LCL"], med["0.95UCL"]),
+               sprintf("%.1f&ndash;%.1f", 100 * s_t$lower, 100 * s_t$upper)),
+  `Number at risk` = c("", as.character(s_t$n.risk)),
+  check.names = FALSE
+)
+
+kable(surv_tab, align = c("l", "r", "r", "r"))
+```
+
+```{r}
+#| label: tbl-categories
+#| tbl-cap: "Number of patients and deaths in each category of sex and ECOG (raw ECOG scores shown before merging)."
+cat_tab <- bind_rows(
+  lung |> count(Variable = "Sex", Category = as.character(sex),
+                name = "Patients") |>
+    left_join(lung |> filter(event == 1) |>
+                count(Category = as.character(sex), name = "Deaths"),
+              by = "Category"),
+  raw |> mutate(ph.ecog = ifelse(is.na(ph.ecog), "Missing",
+                                 as.character(ph.ecog))) |>
+    group_by(Variable = "ECOG (raw)", Category = ph.ecog) |>
+    summarise(Patients = n(), Deaths = sum(status == 2), .groups = "drop")
+)
+kable(cat_tab, align = c("l", "l", "r", "r"))
+```
+
+```{r}
+#| label: tbl-missing
+#| tbl-cap: "Missing values for each candidate and descriptive variable (N = 228)."
+kable(data.frame(Variable = names(miss), Missing = as.integer(miss),
+                 Percent = sprintf("%.1f", 100 * miss / nrow(lung))),
+      align = c("l", "r", "r"), row.names = FALSE)
+```
+
+```{r}
+#| label: tbl-cor
+#| tbl-cap: "Spearman correlations between candidate and descriptive variables (pairwise complete observations). ECOG uses the raw score (0 to 3)."
+kable(round(rho, 2))
+```
+
+```{r}
+#| label: fig-age-linearity
+#| fig-cap: "Functional form of age. Left: martingale residuals from a Cox model with sex and ECOG, plotted against age, with a lowess smooth. Right: adjusted penalised spline for age (log hazard ratio, 95% CI) from a model with sex, ECOG and weight loss (complete cases)."
+#| fig-width: 10
+#| fig-height: 4.5
+par(mfrow = c(1, 2))
+fit_mart <- coxph(Surv(time_m, event) ~ sex + ecog, data = lung,
+                  subset = !is.na(ecog))
+mres  <- residuals(fit_mart, type = "martingale")
+age_m <- lung$age[!is.na(lung$ecog)]
+plot(age_m, mres, col = "grey50", xlab = "Age (years)",
+     ylab = "Martingale residual", main = "Martingale residuals vs age")
+lines(lowess(age_m, mres, iter = 0), col = "firebrick", lwd = 2)
+abline(h = 0, lty = 2)
+termplot(fit_ps, terms = 1, se = TRUE, xlabs = "Age (years)",
+         ylabs = "log hazard ratio", main = "Adjusted spline for age")
+abline(h = 0, lty = 3)
+```
+
+```{r}
+#| label: fig-lml
+#| fig-cap: "Log-minus-log survival curves, log(−log S(t)) against log time, for sex and ECOG. Roughly parallel curves support proportional hazards."
+#| fig-width: 10
+#| fig-height: 4.5
+lml_sex <- ggsurvplot(survfit(Surv(time_m, event) ~ sex, data = lung),
+                      data = lung, fun = "cloglog", title = "Sex",
+                      legend.labs = levels(lung$sex), legend.title = "",
+                      xlab = "Months (log scale)", ggtheme = theme_minimal())
+lml_ecog <- ggsurvplot(survfit(Surv(time_m, event) ~ ecog, data = lung),
+                       data = lung, fun = "cloglog", title = "ECOG",
+                       legend.labs = levels(lung$ecog), legend.title = "",
+                       xlab = "Months (log scale)", ggtheme = theme_minimal())
+arrange_ggsurvplots(list(lml_sex, lml_ecog), ncol = 2, nrow = 1)
+```
+
+```{r}
+#| label: km-groups-fn
+#| include: false
+km_group <- function(v, labs, title) {
+  fit <- surv_fit(fml(v), data = lung)
+  p <- ggsurvplot(fit, data = lung, conf.int = FALSE, censor = TRUE,
+                  pval = ifelse(lr["p", v] < 0.001, "Log-rank p < 0.001",
+                                sprintf("Log-rank p = %.3f", lr["p", v])),
+                  pval.coord = c(20, 0.9), risk.table = TRUE,
+                  risk.table.height = 0.25, risk.table.title = "Number at risk",
+                  legend.labs = labs, legend.title = title, fontsize = 3.5,
+                  break.time.by = 6, xlim = c(0, 36),
+                  xlab = "Time since study entry (months)",
+                  ylab = "Survival probability", ggtheme = theme_minimal())
+  p$table <- p$table + labs(y = " ", x = NULL)
+  p
+}
+```
+
+```{r}
+#| label: fig-km-sex
+#| fig-cap: "Kaplan–Meier survival by sex, with number at risk."
+#| fig-width: 8
+#| fig-height: 5.5
+km_group("sex", c("Male", "Female"), "Sex")
+```
+
+```{r}
+#| label: fig-km-ecog
+#| fig-cap: "Kaplan–Meier survival by ECOG performance status, with number at risk (one patient with missing ECOG excluded)."
+#| fig-width: 8
+#| fig-height: 5.5
+km_group("ecog", c("0", "1", "2\u20133"), "ECOG")
+```
+
+```{r}
+#| label: fig-km-age
+#| fig-cap: "Kaplan–Meier survival by age group, with number at risk."
+#| fig-width: 8
+#| fig-height: 5.5
+km_group("age_grp", c("<60", "60\u201369", "\u226570"), "Age (years)")
+```
+
+```{r}
+#| label: tbl-logrank
+#| tbl-cap: "Log-rank tests, with Bonferroni-corrected pairwise comparisons for ECOG."
+med_by <- function(v) {
+  m <- summary(survfit(fml(v), data = lung))$table
+  paste(sprintf("%s: %.1f", sub(".*=", "", rownames(m)), m[, "median"]),
+        collapse = "; ")
+}
+lr_tab <- data.frame(
+  Comparison = c("Sex", "ECOG (overall)", "  ECOG 1 vs 0", "  ECOG 2&ndash;3 vs 0",
+                 "  ECOG 2&ndash;3 vs 1", "Age group"),
+  `Median survival, months` = c(med_by("sex"), med_by("ecog"), "", "", "",
+                                med_by("age_grp")),
+  `Chi-square (df)` = c(sprintf("%.2f (%d)", lr["chisq", "sex"], lr["df", "sex"]),
+                        sprintf("%.2f (%d)", lr["chisq", "ecog"], lr["df", "ecog"]),
+                        "", "", "",
+                        sprintf("%.2f (%d)", lr["chisq", "age_grp"], lr["df", "age_grp"])),
+  p = c(fmt_p(lr["p", "sex"]), fmt_p(lr["p", "ecog"]),
+        fmt_p(pw_ecog["1", "0"]), fmt_p(pw_ecog["2-3", "0"]),
+        fmt_p(pw_ecog["2-3", "1"]), fmt_p(lr["p", "age_grp"])),
+  check.names = FALSE)
+kable(lr_tab, align = c("l", "l", "r", "r"), escape = FALSE)
+```
+
+```{r}
+#| label: tbl-simple-cox
+#| tbl-cap: "Simple (univariable) Cox regression for each variable, using all patients with data on that variable. Wald = (B/SE) squared; LR p = likelihood-ratio test for the whole variable."
+simple_tab <- bind_rows(lapply(all_vars, function(v) {
+  r <- cox_rows(simple[[v]])
+  data.frame(Variable = r$Term, n = c(simple[[v]]$n, rep("", nrow(r) - 1)),
+             B = sprintf("%.3f", r$B), Wald = sprintf("%.2f", r$Wald),
+             `Crude HR (95% CI)` = sprintf("%.2f (%.2f&ndash;%.2f)", r$HR, r$L, r$U),
+             `Wald p` = fmt_p(r$p),
+             `LR p` = c(fmt_p(simple_lr_p[[v]]), rep("", nrow(r) - 1)),
+             check.names = FALSE)
+}))
+kable(simple_tab, align = c("l", rep("r", 6)), escape = FALSE)
+```
+
+```{r}
+#| label: tbl-selection
+#| tbl-cap: "Variable selection on complete cases for all candidates: backward elimination (remove if LR p > 0.10) and forward selection (enter if LR p < 0.05)."
+lab1 <- function(v) var_lab[v]
+sel_tab <- bind_rows(
+  bind_rows(bw_log) |> mutate(Method = "Backward"),
+  data.frame(Step = length(bw_log) + 1, Action = "Stopped; kept (largest p shown)",
+             Variable = paste(lab1(bw_final), collapse = ", "),
+             p = max(bw_keep_p), Method = "Backward"),
+  bind_rows(fw_log) |> mutate(Method = "Forward"),
+  data.frame(Step = length(fw_log) + 1, Action = "Stopped; best remaining",
+             Variable = lab1(names(which.min(fw_next_p))),
+             p = min(fw_next_p), Method = "Forward")
+) |>
+  mutate(Variable = ifelse(Variable %in% names(var_lab), lab1(Variable), Variable),
+         `LR p` = fmt_p(p)) |>
+  select(Method, Step, Action, Variable, `LR p`)
+kable(sel_tab, align = c("l", "r", "l", "l", "r"), row.names = FALSE)
+```
+
+```{r}
+#| label: tbl-final-cox
+#| tbl-cap: "Final multiple Cox proportional hazards model (complete cases for age group, sex and ECOG). Variable rows give the joint Wald test; level rows give the Wald test for each coefficient (df = 1)."
+fr <- cox_rows(fit_final)
+lvl <- function(v, ref, terms) {
+  r <- fr[match(term_lab[terms], fr$Term), ]
+  bind_rows(
+    data.frame(Variable = paste0("<b>", v, "</b>"), B = "",
+               `Wald (df)` = sprintf("%.2f (%d)", wald_var[names(v), "W"],
+                                     as.integer(wald_var[names(v), "df"])),
+               `Adjusted HR (95% CI)` = "", p = fmt_p(wald_var[names(v), "p"]),
+               check.names = FALSE),
+    if (!is.null(ref)) data.frame(Variable = paste0("&nbsp;&nbsp;", ref, " (ref)"),
+                                  B = "", `Wald (df)` = "",
+                                  `Adjusted HR (95% CI)` = "1.00", p = "",
+                                  check.names = FALSE),
+    data.frame(Variable = paste0("&nbsp;&nbsp;", sub(" \\(vs.*", "", r$Term)),
+               B = sprintf("%.3f", r$B), `Wald (df)` = sprintf("%.2f (1)", r$Wald),
+               `Adjusted HR (95% CI)` = sprintf("%.2f (%.2f&ndash;%.2f)", r$HR, r$L, r$U),
+               p = fmt_p(r$p), check.names = FALSE))
+}
+final_tab <- bind_rows(
+  lvl(c(age_grp = "Age group"), "Age &lt;60", c("age_grp60-69", "age_grp70+")),
+  lvl(c(sex = "Sex"), "Male", "sexFemale"),
+  lvl(c(ecog = "ECOG"), "ECOG 0", c("ecog1", "ecog2-3")))
+kable(final_tab, align = c("l", "r", "r", "r", "r"), escape = FALSE)
+```
+
+The fitted final model is:
+
+```{r}
+#| label: equation
+#| results: asis
+b <- coef(fit_final)
+xn <- c("age_grp60-69" = "\\text{Age}_{60\\text{-}69}",
+        "age_grp70+"   = "\\text{Age}_{\\geq 70}",
+        "sexFemale"    = "\\text{Female}",
+        "ecog1"        = "\\text{ECOG}_{1}",
+        "ecog2-3"      = "\\text{ECOG}_{2\\text{-}3}")
+terms_tex <- paste0(ifelse(b < 0, " - ", " + "), sprintf("%.3f", abs(b)),
+                    "\\,", xn[names(b)])
+terms_tex[1] <- sub("^ \\+ ", "", terms_tex[1])
+cat("$$\nh(t) = h_0(t) \\times \\exp\\left(", paste(terms_tex, collapse = ""),
+    "\\right)\n$$\n")
+```
+
+```{r}
+#| label: tbl-interactions
+#| tbl-cap: "Likelihood-ratio tests for two-way interactions added one at a time to the final model."
+kable(inter |> mutate(Interaction = gsub("age_grp", "Age group", Interaction),
+                      Interaction = gsub("sex", "Sex", Interaction),
+                      Interaction = gsub("ecog", "ECOG", Interaction),
+                      p = fmt_p(p)),
+      align = c("l", "r"), escape = FALSE)
+```
+
+```{r}
+#| label: tbl-zph
+#| tbl-cap: "Test of the proportional hazards assumption (cox.zph, Kaplan&ndash;Meier time transform)."
+zt <- as.data.frame(zph_var$table)
+kable(data.frame(Term = c("Age group", "Sex", "ECOG", "Global"),
+                 `Chi-square` = sprintf("%.2f", zt$chisq), df = zt$df,
+                 p = fmt_p(zt$p), check.names = FALSE),
+      align = c("l", "r", "r", "r"))
+```
+
+```{r}
+#| label: fig-schoenfeld
+#| fig-cap: "Scaled Schoenfeld residuals against time for each coefficient in the final model, with a smooth and 95% band. A flat line (dashed = model coefficient) supports proportional hazards."
+#| fig-width: 10
+#| fig-height: 6.5
+par(mfrow = c(2, 3), mar = c(4.2, 4.2, 2.5, 1))
+ttl <- c("Age 60\u201369 vs <60", "Age \u226570 vs <60", "Female vs male",
+         "ECOG 1 vs 0", "ECOG 2\u20133 vs 0")
+for (i in seq_along(coef(fit_final))) {
+  plot(zph_coef[i], resid = TRUE, se = TRUE, col = "firebrick",
+       xlab = "Time (months, KM scale)", ylab = "Beta(t)",
+       main = sprintf("%s (p = %s)", ttl[i], fmt_p(zph_coef$table[i, "p"])))
+  abline(h = coef(fit_final)[i], lty = 2, col = "grey30")
+}
+```
+
+```{r}
+#| label: fig-resid
+#| fig-cap: "Top left: martingale residuals against the linear predictor, with lowess smooth. Other panels: scaled dfbetas for each coefficient by patient; dashed lines mark ±2/√n."
+#| fig-width: 10
+#| fig-height: 6.5
+par(mfrow = c(2, 3), mar = c(4.2, 4.2, 2.5, 1))
+plot(lp, mart, col = "grey50", xlab = "Linear predictor",
+     ylab = "Martingale residual", main = "Martingale vs linear predictor")
+lines(lowess(lp, mart, iter = 0), col = "firebrick", lwd = 2)
+abline(h = 0, lty = 2)
+for (i in seq_len(ncol(dfb))) {
+  plot(dfb[, i], type = "h", col = "grey40", xlab = "Patient index",
+       ylab = "Scaled dfbeta", main = ttl[i], ylim = c(-0.3, 0.3))
+  abline(h = c(-1, 1) * dfb_thr, lty = 2, col = "firebrick")
+}
+```
+
+```{r}
+#| label: tbl-sens
+#| tbl-cap: "Hazard ratios (95% CI) in the final model and in sensitivity models. Spline age is shown as HR at 65 and 75 vs 55 years."
+ci <- function(f, term, robust = FALSE) {
+  if (!term %in% names(coef(f))) return("")
+  se <- if (robust) sqrt(diag(f$var))[names(coef(f)) == term] else
+    sqrt(diag(vcov(f)))[names(coef(f)) == term]
+  b <- coef(f)[[term]]
+  sprintf("%.2f (%.2f&ndash;%.2f)", exp(b), exp(b - 1.96 * se), exp(b + 1.96 * se))
+}
+rows <- c("age_grp60-69", "age_grp70+", "age", "sexFemale", "ecog1", "ecog2-3", "wt.loss")
+mods <- list(`Final model` = fit_final, `(a) Spline age` = fit_spl,
+             `(b) Linear age` = fit_lin, `(c) + Weight loss` = fit_wl,
+             `(d) Breslow ties` = fit_bres, `(e) Robust SE (institution)` = fit_rob)
+sens <- data.frame(Term = c(term_lab[rows], "Age 65 vs 55 (spline)",
+                            "Age 75 vs 55 (spline)", "Patients (deaths)"),
+                   check.names = FALSE)
+for (m in names(mods)) {
+  f <- mods[[m]]
+  col <- c(sapply(rows, function(r) ci(f, r)), "", "",
+           sprintf("%d (%d)", f$n, f$nevent))
+  if (m == "(a) Spline age")
+    col[length(rows) + 1:2] <- sprintf("%.2f (%.2f&ndash;%.2f)",
+                                       spl_hr[, "HR"], spl_hr[, "L"], spl_hr[, "U"])
+  sens[[m]] <- col
+}
+kable(sens, align = c("l", rep("r", length(mods))), escape = FALSE,
+      row.names = FALSE)
+```
+
+# Interpretation
+
+```{r}
+#| label: interp-prep
+#| include: false
+hr  <- exp(coef(fit_final)); hci <- exp(confint(fit_final))
+hr_txt <- function(t) sprintf("HR %.2f, 95%% CI %.2f&ndash;%.2f", hr[[t]], hci[t, 1], hci[t, 2])
+pct_lower  <- function(t) sprintf("%.0f%%", 100 * (1 - hr[[t]]))
+pct_higher <- function(t) sprintf("%.0f%%", 100 * (hr[[t]] - 1))
+```
+
+An estimated half of the patients died within `r f1(med["median"])` months,
+and only `r pct(s_t$surv[3])` survived two years, although only
+`r s_t$n.risk[3]` remained at risk by then. The Kaplan–Meier curves for women
+and for ECOG 0 stayed above the others for most of follow-up.
+
+After adjustment, women had a `r pct_lower("sexFemale")` lower hazard of death
+than men at any time (`r hr_txt("sexFemale")`). Patients with ECOG 2–3, who
+spend part of the day in bed, had more than twice the hazard of fully active
+patients (`r hr_txt("ecog2-3")`), and those aged 70 or over had a
+`r pct_higher("age_grp70+")` higher hazard than those under 60. ECOG 1 and age
+60–69 showed no clear difference. These are prognostic associations, not
+causal effects.
+
+ECOG is free and already recorded at the bedside, so it can flag patients for
+early palliative care and help stratify trials. Women's advantage may
+reflect unmeasured histology, smoking or treatment.
+
+Synthetic data illustrate methods, not real-world risk. Stage, histology, treatment and comorbidity were unavailable,
+so residual confounding is likely. Selection excluded
+`r nrow(lung) - nrow(sel_dat)` patients with missing data, of whom
+`r sum(lung$event[!complete.cases(lung[cand])])` died. Censoring was assumed
+non-informative, and the modest C-index (`r sprintf("%.2f", c_idx)`) limits
+individual prediction.
+
+# Summary
+
+In this synthetic cohort of patients with advanced lung cancer, median
+survival was `r f1(med["median"])` months. Female sex
+(`r hr_txt("sexFemale")`), ECOG 2–3 (`r hr_txt("ecog2-3")`) and age 70 or over
+(`r hr_txt("age_grp70+")`) independently predicted survival, and the
+proportional hazards assumption held. Bedside performance status can guide
+prognosis, palliative care and trial stratification.
+
+---
+
+*Word count (main text including headings; excluding title, tables, figures, captions, code and the model equation): 987 words.*

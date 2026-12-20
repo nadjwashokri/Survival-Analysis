@@ -1,0 +1,176 @@
+---
+title: "Appendix B: Evaluation of the AI-assisted report"
+subtitle: "Prognostic Factors for Survival among Patients with Advanced Lung Cancer"
+author:
+  - Dr. Mohd Sharif bin Mohd Ali (24203196)
+  - Dr. Nurul Nadjwa binti Mohamed Shokri (24203297)
+  - Dr. Lailatul Nur binti Noor Azmi (24203200)
+  - Dr. Nur Ainatun Nadrah binti Mizam (24203207)
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+---
+
+# Verification strategy
+
+We treated every AI output as unverified until a check that did not depend
+on the AI's own code had confirmed it. The strategy has five layers. Each
+layer addresses a different way the report could be wrong. The full record
+is in `notes/verification_log.md`, and every check script is in
+`notes/checks/` and runs from the project folder.
+
+| Layer | Question it answers | What we did |
+|---|---|---|
+| 1. Data integrity | Is the input what we think it is? | Cross-tabulated `status` against the derived `event`; counted deaths, censored cases and ECOG groups in the raw and derived data; `stopifnot()` checks inside the report so it cannot render with wrong counts; checked that `time_m × 30.4375` returns `time`; matched every synthetic row against `survival::lung` (0 of 228 identical) |
+| 2. Independent recomputation | Are the numbers right? | Re-ran every result (KM, log-rank, simple and multiple Cox, selection, interactions, PH tests, sensitivity models) in separate scripts outside the report. Hand-coded the product-limit estimator and the log-rank statistic from their formulas instead of calling `survfit()` and `survdiff()`. Checked the spline contrast by hand against `predict()` |
+| 3. External ground truth | Is the *code* right, not just self-consistent? | Ran our own code on the textbook remission data (Kleinbaum & Klein, 2012, p. 32) and compared it with the printed results (Section 1.1). Compared our methods with the course text (Musa et al., 2024, ch. 11) |
+| 4. Rendered output | Does the reader see the right thing? | After every render: searched the HTML for `<U+` escape codes and unresolved `?@` cross-references; compared every number in the text with its table; viewed every figure; recounted the words per section |
+| 5. Claims and references | Did the AI invent anything? | Checked every statement in the data dictionary against the data and the folder; checked references against the R package's own citation and help files; checked that each sentence matched the sample it described (selection sample vs final-model sample) |
+
+Statistical assumptions were reviewed one by one before the model was
+fitted (Step 2c) and after it (Step 2e):
+
+- **Censoring:** the pattern of censoring, and the missing-data pattern.
+- **Sparse categories:** ECOG 3 had n = 4.
+- **Collinearity:** ECOG with physician-rated Karnofsky (ρ = −0.84).
+- **Functional form of age:** martingale residuals and a penalised spline.
+- **Proportional hazards:** log-minus-log plots, `cox.zph` and scaled
+  Schoenfeld plots.
+- **Influence:** dfbetas.
+- **Overall fit:** likelihood-ratio test and C-index.
+
+## Cross-check against two textbooks
+
+**Kleinbaum and Klein (2012): reproducing the printed results.** We typed in
+the 42-patient remission dataset from the book and ran the same R functions
+used in our report.
+
+| Quantity | Book | Our code |
+|---|---|---|
+| KM, treatment group, S(t) at t = 6 … 23 (p. 65) | .8571, .8067, .7529, .6902, .6275, .5378, .4482 | identical |
+| Log-rank χ² (p. 71) | 16.793 | 16.793 (`survdiff`), 16.793 (hand-coded) |
+| Cox, Rx only, HR (95% CI) (p. 101) | 4.523 (2.027–10.094) | 4.523 (2.027–10.094) |
+| Cox, Rx + log WBC, HR for Rx | 3.648 (1.595–8.343) | 3.648 (1.595–8.343) |
+| LR test for Rx × log WBC (p. 104) | 0.428 | 0.427 |
+| PH test, Rx and log WBC (p. 182) | P = 0.917, 0.944 | P = 0.98, 0.91 (book's method); 0.95, 0.82 (`cox.zph`, KM) |
+
+All estimates matched, but only after we set `ties = "breslow"`. With R's
+default Efron method the HR for Rx was 4.82, not 4.52. The book explains why:
+R uses Efron by default, whereas Stata, SAS and SPSS use Breslow (p. 635).
+This confirmed that our Breslow sensitivity model was worth including. The
+PH p-values differ from the book because implementations differ (the book's
+Stata uses scaled residuals), but the conclusion is the same. The book itself
+says these tests "typically (but not always)" agree (p. 182).
+
+We also applied the book's confounding check (p. 106) to our final model.
+Adjustment moved the HRs by 3–17%: ECOG 2–3 went from 1.99 crude to 2.33
+adjusted, and age ≥70 from 1.34 to 1.54. Sex, ECOG and age therefore partly
+confound one another, so reporting adjusted rather than crude HRs was
+justified.
+
+**Musa, Wan Mansor and Hanis (2024): checking our methods.** Our workflow
+follows chapter 11 of this book: KM with `survminer`, log-rank with
+`survdiff`, Cox with `coxph`, interactions tested by the LR test, `cox.zph`
+(KM transform) with Schoenfeld plots, and dfbetas. We used the book's
+alternatives as extra checks:
+
+- **`cox.zph` with the rank transform:** global p = 0.79, compared with 0.80
+  using the KM transform.
+- **The book's influence rule (|dfbetas| > 1):** no patient exceeds it. Our
+  cut-off (2/√n) is stricter.
+- **AIC-based stepwise selection (`step()`, ch. 7):** backward, forward and
+  both directions all selected **age group + sex + ECOG**. This gives the
+  group's choice independent support at the point where our LR-based backward
+  and forward selection disagreed. The book also warns that stepwise selection
+  is exploratory and that variable choice should rest on expert judgement,
+  which is how we made the final decision.
+
+# Findings
+
+The verification log lists 14 errors and 8 analytic issues. The most
+important are:
+
+| Type | Finding | How found | Fix |
+|---|---|---|---|
+| **Hallucinated content** | The data dictionary (AI-prepared) described the *real* `survival::lung` rather than our synthetic file: wrong ECOG 3 count (1 vs 4), file paths and scripts that do not exist, derived variables the code never creates, and an unsupported claim that no real row was copied | Compared every line with the data and the folder | Rewritten; row-matching evidence added |
+| **Wrong reference** | `survival` cited as "Therneau, 2024"; the installed version 3.8-6 is 2026 | `citation("survival")` | Corrected |
+| **Wrong number in text** | The Interpretation draft reused the Step 2c missing-data counts (15 excluded, 14 died) for the wrong sample; correct: 19/17 for selection, 1 for the final model | Checked which object each inline number came from | Corrected; recounted |
+| **Formatting that changes meaning** | Median weight loss 8.5 shown as "8"; "p = <0.001"; `<U+2013>` codes in tables, captions, plot labels and the equation | Compared the rendered tables with independent calls; searched the HTML | Formatter fixed; HTML entities and `\u` escapes used |
+| **Overstated wording** | "Schoenfeld curves were flat" (the age 60–69 curve dips); median worded as if every death were observed | Read the text against the figures and the KM method | Reworded |
+| **Instruction conflict** | Step 2d asked for age groups after we had agreed a spline in Step 2c | The AI flagged it and asked before fitting | The group chose age groups; spline kept as a sensitivity analysis |
+| **Unstable selection** | Backward (LR p > 0.10) kept age group (p = 0.073); forward (p < 0.05) dropped it | Both procedures run on one fixed complete-case set | The group decided; later supported by AIC (Section 1.1) |
+| **Weaknesses we kept and reported** | Spline age fits better than age groups (AIC 1443.5 vs 1450.0); 17 of the 19 patients excluded from selection died; robust SEs rest on only 18 clusters | Sensitivity models | Reported as limitations; the HRs for sex and ECOG were stable across all six models |
+
+No fabricated numbers were found in the final report. Every number in the
+text is inline R, so a value can be wrong only if the code is wrong, and the
+code was checked in Layers 2 and 3. Most errors were in the *prose and the
+documentation* the AI wrote, not in the statistics.
+
+# Self-assessment
+
+Scores agreed by the group (out of 100).
+
+| Criterion | Max | Score | Justification |
+|---|---|---|---|
+| Objectives | 5 | 5 | Question, general and specific objectives, event, time origin, time unit, censoring and hypotheses all stated |
+| Analysis | 15 | 13 | KM, log-rank, pairwise tests, pre-specified candidates, LR selection, interactions, PH checked three ways, influence and sensitivity analyses. Deductions: complete-case analysis despite informative-looking missingness; p-value-based selection is exploratory |
+| Results | 15 | 14 | All required tables and figures, number-at-risk tables, every number inline and cross-referenced. Deduction: many tables for a short report |
+| Interpretation | 15 | 13 | Plain-language HRs and median, public health meaning, limitations (missing data, synthetic data, age form). Deduction: little room within the word limit to discuss clinical use of ECOG |
+| Summary | 5 | 5 | Short and consistent with the results |
+| Writing and word limit | 5 | 4 | 987 words including headings, stated at the end. Close to the limit, so some sentences are dense |
+| Environment and data protection | 5 | 5 | Tool, model, interface, versions, folders; synthetic data only, checked against the real data |
+| Prompts | 5 | 4 | Scoped, constrained prompts with iteration shown. Deduction: no instruction file at the start; rules were repeated in each prompt |
+| Workflow architecture | 10 | 8 | Coherent human-in-the-loop design with a diagram and justified roles. Deduction: a single agent; the "independent" checker was the same AI |
+| Evaluation | 15 | 13 | Five-layer strategy, external ground truth from two textbooks, real errors found and fixed. Deduction: most recomputation was done by the AI itself |
+| Reproducibility | 5 | 5 | README with all members, data dictionary, synthetic data; renders without error from a fresh copy |
+| **Total** | **100** | **89** | |
+
+# Reflection
+
+**What the AI did well.** It wrote correct, consistent R code quickly, and its
+statistics reproduced a textbook to three decimals. It recomputed results in
+separate scripts, found its own rendering errors, and kept every number in
+the text tied to code. It also noticed when our instructions contradicted an
+earlier decision and asked rather than choosing.
+
+**Where human judgement was essential.** Every decision that shaped the
+answer was ours:
+
+- merging ECOG 3;
+- using age groups rather than the better-fitting spline;
+- letting both Karnofsky scores compete;
+- keeping age group when the selection methods disagreed;
+- deciding how to count words.
+
+The AI's most serious errors were confident statements about the data that
+it had not checked (the data dictionary) and numbers reused from the wrong
+step. Both read plausibly and were found only by comparing them with the
+data.
+
+**What we would do differently.**
+
+1. Write `AGENTS.md` before the first prompt, not afterwards.
+2. Pre-specify one selection rule, which would avoid the backward/forward
+   conflict.
+3. Use git from the start, so each AI change is a reviewable commit.
+4. Cross-check against a textbook *before* analysing our own data.
+5. Have a group member re-run the check scripts independently in RStudio,
+   since checks written by the same AI share its blind spots.
+
+# References
+
+Kleinbaum DG, Klein M. *Survival Analysis: A Self-Learning Text*. 3rd ed.
+New York: Springer; 2012.
+
+Loprinzi CL, Laurie JA, Wieand HS, et al. Prospective evaluation of
+prognostic variables from patient-completed questionnaires. *J Clin Oncol*.
+1994;12(3):601–7.
+
+Musa KI, Wan Mansor WNA, Hanis TM. *Data Analysis in Medicine and Health
+using R*. Boca Raton: CRC Press; 2024.
+
+Therneau T. *A Package for Survival Analysis in R*. R package version 3.8-6;
+2026.

@@ -1,0 +1,2 @@
+- [Ask before assuming](ask-before-assuming.md) — propose analysis choices, implement only after user agrees
+- [Project docs](project-docs.md) — AGENTS.md + implementation.md are the rules/plan; written retrospectively, group pushes
